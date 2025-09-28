@@ -1,0 +1,8 @@
+<launch>
+  <node pkg="jetbot_expert" type="pd_controller.py"   name="pd" output="screen">
+    <param name="Kp" value="1.6"/><param name="Kd" value="0.06"/>
+    <param name="vmax" value="0.28"/><param name="vmin" value="0.08"/><param name="alpha" value="0.7"/>
+  </node>
+  <node pkg="jetbot_expert" type="planner_a_node.py"  name="planner" output="screen"/>
+  <node pkg="jetbot_expert" type="state_machine_a.py" name="sm"      output="screen"/>
+</launch>

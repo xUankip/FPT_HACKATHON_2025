@@ -1,0 +1,102 @@
+<launch>
+  <!-- ========= ARGS CHUNG ========= -->
+  <arg name="use_api"     default="1"/>                 <!-- 1: lấy map qua API BTC -->
+  <arg name="map_type"    default="map_z"/>             <!-- map_z | map_a | map_b -->
+  <arg name="team_token"  default="$(env TEAM_TOKEN)"/> <!-- đọc từ env nếu có -->
+
+  <!-- Camera lựa chọn: CSI (IMX219) hoặc USB -->
+  <arg name="cam_src"     default="CSI"/>               <!-- CSI | USB -->
+  <arg name="width"       default="640"/>
+  <arg name="height"      default="480"/>
+  <arg name="fps"         default="30"/>
+  <arg name="flip"        default="0"/>                 <!-- 0/2/3... tuỳ orient cảm biến -->
+  <arg name="usb_dev"     default="/dev/video0"/>       <!-- thiết bị USB -->
+
+  <!-- Chủ đề điều khiển bánh xe mà driver phần cứng lắng nghe -->
+  <arg name="driver_cmd_topic" default="/cmd_vel"/>     <!-- đổi sang /jetbot/cmd_vel nếu driver cần -->
+
+  <!-- ========= CAMERA via GSCAM (dùng env GSCAM_CONFIG) ========= -->
+  <!-- CSI pipeline -->
+  <!-- CSI qua node C++ jetson_csi_cam -->
+    <group if="$(eval cam_src=='CSI')">
+      <!-- Thử 1: tên node phổ biến -->
+      <node pkg="jetson_csi_cam" type="csi_cam" name="camera" output="screen" respawn="true">
+        <param name="width"  value="$(arg width)"/>
+        <param name="height" value="$(arg height)"/>
+        <param name="fps"    value="$(arg fps)"/>
+        <param name="flip"   value="$(arg flip)"/>
+        <remap from="/csi_cam/image_raw" to="/camera/image_raw"/>
+      </node>
+      <!-- Nếu báo 'can't find csi_cam', thử type khác:
+      <node pkg="jetson_csi_cam" type="csi_cam_node" name="camera" output="screen" respawn="true"> ... </node>
+      -->
+    </group>
+
+  <!-- USB pipeline -->
+  <group if="$(eval cam_src=='USB')">
+    <node pkg="gscam" type="gscam" name="camera" output="screen" respawn="true">
+      <!-- Profile MJPEG (phổ biến) -->
+      <env name="GSCAM_CONFIG" value="
+        v4l2src device=$(arg usb_dev) !
+        image/jpeg, framerate=$(arg fps)/1 !
+        jpegdec !
+        videoconvert !
+        video/x-raw, format=(string)BGR !
+        appsink name=appsink max-buffers=2 drop=true sync=false
+      "/>
+      <param name="frame_id"  value="camera_link"/>
+      <param name="sync_sink" value="true"/>
+      <remap from="gscam/image_raw" to="/camera/image_raw"/>
+    </node>
+    <!--
+    # Dự phòng YUY2 nếu webcam không hỗ trợ MJPEG (bật khi cần)
+    <node pkg="gscam" type="gscam" name="camera_yuy2" output="screen" respawn="true" required="false" if="false">
+      <env name="GSCAM_CONFIG" value="
+        v4l2src device=$(arg usb_dev) !
+        video/x-raw, format=(string)YUY2, width=$(arg width), height=$(arg height), framerate=$(arg fps)/1 !
+        videoconvert !
+        video/x-raw, format=(string)BGR !
+        appsink name=appsink max-buffers=2 drop=true sync=false
+      "/>
+      <param name="frame_id"  value="camera_link"/>
+      <param name="sync_sink" value="true"/>
+      <remap from="gscam/image_raw" to="/camera/image_raw"/>
+    </node>
+    -->
+  </group>
+
+  <!-- ========= CÁC NODE CHÍNH ========= -->
+  <!-- Cờ xuất phát (mock: publish True sau 2s); thay bằng GPIO thật khi cần -->
+  <node pkg="jetbot_expert" type="start_flag_gpio.py" name="flag" output="screen" respawn="true"/>
+
+  <!-- Nhận dạng line (CV thuần) -> /line/error, /line/quality -->
+  <node pkg="jetbot_expert" type="vision_line_node.py" name="vision" output="screen" respawn="true"/>
+
+  <!-- Planner A: lấy map (API/file), tính đường -> /plan/next_turn -->
+  <node pkg="jetbot_expert" type="planner_a_node.py" name="planner_a" output="screen" respawn="true">
+    <param name="use_api"    value="$(arg use_api)"/>
+    <param name="map_type"   value="$(arg map_type)"/>
+    <param name="team_token" value="$(arg team_token)"/>
+  </node>
+
+  <!-- Điều khiển PD -> /cmd_vel -->
+  <node pkg="jetbot_expert" type="pd_controller.py" name="pd" output="screen" respawn="true">
+    <rosparam>
+      Kp:    1.6
+      Kd:    0.06
+      v_min: 0.08
+      v_max: 0.28
+      alpha: 0.7
+    </rosparam>
+  </node>
+
+  <!-- Driver phần cứng JetBot (C++), remap nếu driver lắng topic khác -->
+  <node pkg="jetbot_pro" type="jetbot" name="jetbot_hw" output="screen" respawn="true">
+    <!-- Nếu driver subscribe /jetbot/cmd_vel, đổi arg driver_cmd_topic khi launch:
+         roslaunch ... driver_cmd_topic:=/jetbot/cmd_vel -->
+    <remap from="/cmd_vel" to="$(arg driver_cmd_topic)"/>
+  </node>
+
+  <!-- State machine điều phối theo luật (WAIT_FLAG -> RUN -> END_HOLD_5S ...) -->
+  <node pkg="jetbot_expert" type="state_machine_a.py" name="sm" output="screen" respawn="true"/>
+</launch>

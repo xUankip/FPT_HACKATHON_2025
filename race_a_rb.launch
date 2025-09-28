@@ -1,0 +1,34 @@
+<launch>
+  <!-- Base URL & map type -->
+  <param name="/api_base" value="$(optenv API_BASE https://hackathon2025-dev.fpt.edu.vn)"/>
+  <param name="/map_type" value="$(optenv MAP_TYPE map_z)"/>
+  <!-- Token chỉ để log; api_client đọc TEAM_TOKEN qua env -->
+  <param name="/team_token" value="$(optenv TEAM_TOKEN)"/>
+
+  <!-- PD params (đặt private param đúng namespace node 'pd') -->
+  <node pkg="jetbot_expert" type="pd_controller.py" name="pd" output="screen">
+    <param name="Kp"           value="$(optenv PD_KP 1.1)"/>
+    <param name="Kd"           value="$(optenv PD_KD 0.035)"/>
+    <param name="vmax"         value="$(optenv PD_VMAX 0.16)"/>
+    <param name="vmin"         value="$(optenv PD_VMIN 0.04)"/>
+    <param name="alpha"        value="$(optenv PD_ALPHA 0.8)"/>
+    <param name="ang_limit"    value="$(optenv PD_ANGLIM 1.2)"/>
+    <param name="err_sign"     value="$(optenv PD_ERR_SIGN 1.0)"/>
+
+    <!-- Gating theo vision -->
+    <param name="require_valid"     value="$(optenv PD_REQUIRE_VALID true)"/>
+    <param name="valid_timeout"     value="$(optenv PD_VALID_TIMEOUT 0.4)"/>
+    <param name="valid_need_streak" value="$(optenv PD_VALID_STREAK 3)"/>
+
+    <!-- (tuỳ chọn) hỗ trợ bẻ góc mềm khi có lệnh rẽ -->
+    <param name="assist_time" value="$(optenv PD_ASSIST_TIME 0.8)"/>
+    <param name="assist_gain" value="$(optenv PD_ASSIST_GAIN 0.25)"/>
+  </node>
+
+  <!-- planner & state machine -->
+  <node pkg="jetbot_expert" type="planner_a_node.py"   name="planner" output="screen"/>
+  <node pkg="jetbot_expert" type="state_machine_a.py"  name="sm"      output="screen"/>
+
+  <!-- API map client (đọc TEAM_TOKEN từ env, map_type ở /map_type) -->
+  <node pkg="jetbot_expert" type="api_map_client.py"   name="api_client" output="screen"/>
+</launch>
